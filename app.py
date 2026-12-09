@@ -299,7 +299,11 @@ with st.sidebar:
     format="%d원",
     key="recommend_budget"
 )
-    spicy = st.selectbox("맵기", ["상관없음", "안 매움", "보통", "매콤"])
+    spicy = st.selectbox(
+    "맵기",
+    ["상관없음", "안 매움", "보통", "매콤"],
+    key="recommend_spicy"
+)
     max_time = st.slider("준비·식사 시간", 5, 40, 30, step=5, format="%d분 이내")
     st.caption("조건을 바꾸면 추천 가능한 메뉴가 달라져요.")
 

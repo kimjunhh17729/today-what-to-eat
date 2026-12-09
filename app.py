@@ -290,7 +290,15 @@ with st.sidebar:
     categories,
     key="recommend_category"
 )
-    budget = st.slider("예산 (1인 기준)", 4000, 50000, 20000, step=1000, format="%d원")
+    budget = st.slider(
+    "예산 (1인 기준)",
+    4000,
+    50000,
+    20000,
+    step=1000,
+    format="%d원",
+    key="recommend_budget"
+)
     spicy = st.selectbox("맵기", ["상관없음", "안 매움", "보통", "매콤"])
     max_time = st.slider("준비·식사 시간", 5, 40, 30, step=5, format="%d분 이내")
     st.caption("조건을 바꾸면 추천 가능한 메뉴가 달라져요.")

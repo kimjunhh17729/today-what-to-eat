@@ -1,3 +1,4 @@
+import json
 import random
 from datetime import datetime
 
@@ -31,6 +32,9 @@ DEFAULT_MENUS = [
     {"name": "팟타이", "category": "아시아", "price": 12000, "spicy": "보통", "time": 20, "tag": "색다른 메뉴", "description": "새콤달콤한 소스의 볶음 쌀국수예요."},
 ]
 
+CATEGORY_OPTIONS = ["한식", "일식", "중식", "양식", "분식", "아시아", "기타"]
+SPICY_OPTIONS = ["안 매움", "보통", "매콤"]
+
 if "menus" not in st.session_state:
     st.session_state.menus = [item.copy() for item in DEFAULT_MENUS]
 if "favorites" not in st.session_state:
@@ -39,6 +43,56 @@ if "recommendation" not in st.session_state:
     st.session_state.recommendation = None
 if "history" not in st.session_state:
     st.session_state.history = []
+if "last_loaded_file_id" not in st.session_state:
+    st.session_state.last_loaded_file_id = None
+
+
+def export_state_json() -> str:
+    payload = {
+        "saved_at": datetime.now().isoformat(timespec="seconds"),
+        "menus": st.session_state.menus,
+        "favorites": st.session_state.favorites,
+        "history": st.session_state.history,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def import_state_json(raw_text: str) -> tuple[bool, str]:
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return False, "올바른 JSON 파일 형식이 아니에요."
+
+    if not isinstance(data, dict) or not isinstance(data.get("menus"), list):
+        return False, "메뉴 데이터 구조가 맞지 않아요."
+
+    valid_menus = []
+    for item in data["menus"]:
+        if not isinstance(item, dict) or not str(item.get("name", "")).strip():
+            continue
+        valid_menus.append({
+            "name": str(item["name"]).strip(),
+            "category": str(item.get("category", "기타")),
+            "price": int(item.get("price", 10000)),
+            "spicy": str(item.get("spicy", "안 매움")) if item.get("spicy") in SPICY_OPTIONS else "안 매움",
+            "time": int(item.get("time", 15)),
+            "tag": str(item.get("tag", "저장된 메뉴")),
+            "description": str(item.get("description", "저장된 메뉴예요.")),
+        })
+
+    if not valid_menus:
+        return False, "불러올 수 있는 유효한 메뉴가 없어요."
+
+    menu_names = {m["name"] for m in valid_menus}
+    favorites = [str(f) for f in data.get("favorites", []) if str(f) in menu_names]
+    history = [str(h) for h in data.get("history", []) if str(h) in menu_names][:5]
+
+    st.session_state.menus = valid_menus
+    st.session_state.favorites = list(dict.fromkeys(favorites))
+    st.session_state.history = history
+    st.session_state.recommendation = None
+    return True, f"메뉴 {len(valid_menus)}개와 즐겨찾기 {len(st.session_state.favorites)}개를 불러왔어요."
+
 
 st.markdown(
     """
@@ -85,7 +139,7 @@ with st.sidebar:
     )
     spicy = st.selectbox(
         "맵기",
-        ["상관없음", "안 매움", "보통", "매콤"],
+        ["상관없음"] + SPICY_OPTIONS,
         key="recommend_spicy",
     )
     max_time = st.slider(
@@ -98,6 +152,29 @@ with st.sidebar:
         key="recommend_max_time",
     )
     st.caption("조건을 바꾸면 추천 가능한 메뉴가 달라져요.")
+
+    st.divider()
+    st.subheader("💾 데이터 저장·불러오기")
+    st.download_button(
+        label="⬇️ JSON으로 내보내기",
+        data=export_state_json(),
+        file_name=f"what_to_eat_{datetime.now().strftime('%Y%m%d')}.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+    uploaded_json = st.file_uploader(
+        "⬆️ JSON 파일 불러오기",
+        type=["json"],
+        key="json_uploader",
+    )
+    if uploaded_json is not None and uploaded_json.file_id != st.session_state.last_loaded_file_id:
+        ok, msg = import_state_json(uploaded_json.getvalue().decode("utf-8"))
+        st.session_state.last_loaded_file_id = uploaded_json.file_id
+        if ok:
+            st.success(msg)
+            st.rerun()
+        else:
+            st.error(msg)
 
 
 def filter_menus():
@@ -116,7 +193,7 @@ def filter_menus():
 
 
 available = filter_menus()
-tab1, tab2, tab3 = st.tabs(["🎲 메뉴 추천", "⭐ 즐겨찾기", "➕ 메뉴 추가"])
+tab1, tab2, tab3 = st.tabs(["🎲 메뉴 추천", "⭐ 즐겨찾기", "➕ 메뉴 추가·관리"])
 
 with tab1:
     st.subheader("오늘의 메뉴 찾기")
@@ -203,10 +280,10 @@ with tab3:
         new_name = st.text_input("메뉴 이름", placeholder="예: 닭갈비")
         col1, col2 = st.columns(2)
         with col1:
-            new_category = st.selectbox("음식 종류", ["한식", "일식", "중식", "양식", "분식", "아시아", "기타"])
+            new_category = st.selectbox("음식 종류", CATEGORY_OPTIONS)
             new_price = st.number_input("가격 (원)", min_value=1000, max_value=100000, value=10000, step=500)
         with col2:
-            new_spicy = st.selectbox("맵기", ["안 매움", "보통", "매콤"])
+            new_spicy = st.selectbox("맵기", SPICY_OPTIONS)
             new_time = st.number_input("예상 시간 (분)", min_value=1, max_value=180, value=20, step=5)
         new_description = st.text_input("간단한 설명", placeholder="어떤 메뉴인지 적어주세요.")
         submitted = st.form_submit_button("메뉴 등록하기", type="primary")
@@ -228,6 +305,82 @@ with tab3:
                 })
                 st.success(f"'{clean_name}' 메뉴를 등록했어요. 메뉴 추천 탭에서 확인해 보세요!")
                 st.rerun()
+
+    st.divider()
+    st.subheader("기존 메뉴 수정 및 삭제")
+    if st.session_state.menus:
+        menu_names = [m["name"] for m in st.session_state.menus]
+        selected_name = st.selectbox("수정하거나 삭제할 메뉴 선택", menu_names, key="edit_target_menu")
+        target_idx = next(i for i, m in enumerate(st.session_state.menus) if m["name"] == selected_name)
+        target = st.session_state.menus[target_idx]
+
+        with st.form("edit_menu_form"):
+            edit_name = st.text_input("메뉴 이름", value=target["name"])
+            col1, col2 = st.columns(2)
+            with col1:
+                cat_choices = CATEGORY_OPTIONS if target["category"] in CATEGORY_OPTIONS else CATEGORY_OPTIONS + [target["category"]]
+                edit_category = st.selectbox("음식 종류", cat_choices, index=cat_choices.index(target["category"]))
+                edit_price = st.number_input(
+                    "가격 (원)",
+                    min_value=1000,
+                    max_value=100000,
+                    value=int(target["price"]),
+                    step=500,
+                )
+            with col2:
+                edit_spicy = st.selectbox("맵기", SPICY_OPTIONS, index=SPICY_OPTIONS.index(target["spicy"]))
+                edit_time = st.number_input(
+                    "예상 시간 (분)",
+                    min_value=1,
+                    max_value=180,
+                    value=int(target["time"]),
+                    step=5,
+                )
+            edit_description = st.text_input("간단한 설명", value=target["description"])
+            save_edit = st.form_submit_button("변경사항 저장", type="primary")
+
+            if save_edit:
+                clean_edit_name = edit_name.strip()
+                if not clean_edit_name:
+                    st.error("메뉴 이름을 입력해 주세요.")
+                elif any(
+                    i != target_idx and m["name"].lower() == clean_edit_name.lower()
+                    for i, m in enumerate(st.session_state.menus)
+                ):
+                    st.error("같은 이름의 메뉴가 이미 있어요.")
+                else:
+                    old_name = target["name"]
+                    updated_item = {
+                        **target,
+                        "name": clean_edit_name,
+                        "category": edit_category,
+                        "price": int(edit_price),
+                        "spicy": edit_spicy,
+                        "time": int(edit_time),
+                        "description": edit_description.strip() or "직접 수정한 메뉴예요.",
+                    }
+                    st.session_state.menus[target_idx] = updated_item
+                    st.session_state.favorites = [
+                        clean_edit_name if f == old_name else f for f in st.session_state.favorites
+                    ]
+                    st.session_state.history = [
+                        clean_edit_name if h == old_name else h for h in st.session_state.history
+                    ]
+                    if st.session_state.recommendation and st.session_state.recommendation["name"] == old_name:
+                        st.session_state.recommendation = updated_item
+                    st.success(f"'{clean_edit_name}' 메뉴 정보를 수정했어요.")
+                    st.rerun()
+
+        if st.button("🗑️ 선택한 메뉴 삭제", key=f"delete_menu_{selected_name}"):
+            st.session_state.menus.pop(target_idx)
+            st.session_state.favorites = [f for f in st.session_state.favorites if f != selected_name]
+            st.session_state.history = [h for h in st.session_state.history if h != selected_name]
+            if st.session_state.recommendation and st.session_state.recommendation["name"] == selected_name:
+                st.session_state.recommendation = None
+            st.success(f"'{selected_name}' 메뉴를 삭제했어요.")
+            st.rerun()
+    else:
+        st.info("등록된 메뉴가 없어요. 위에서 새 메뉴를 추가해 보세요.")
 
 st.divider()
 st.caption("※ 메뉴와 가격은 예시이며, 실제 판매 가격과 조리 시간은 가게·상황에 따라 다를 수 있습니다.")
